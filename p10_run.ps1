@@ -26,17 +26,19 @@ Step "01_repo" "Repositorio publico, variable y secreto ficticio" {
     if (-not (Test-Path .git)) { git init -b main }
     git add -A
     git commit -m "P10: workflow de contextos de GitHub Actions"
-    gh repo create $Repo --public --source=. --remote=origin
+    gh repo view $Repo *> $null
+    if ($LASTEXITCODE -ne 0) { gh repo create $Repo --public --source=. --remote=origin } else { "El repositorio ya existe: se reutiliza" }
     gh variable set PRACTICE_LABEL --body "P10-TSCD"
     "secreto-ficticio-p10" | gh secret set DEMO_SECRET
     gh variable list
     gh secret list
 }
 
+$prev0 = LastRunId
 Step "02_push" "Ejecucion 1: evento push" {
     git push -u origin main
 }
-$id1 = WaitNewRun ""
+$id1 = WaitNewRun $prev0
 Step "03_run1_watch" "Esperando ejecucion 1 ($id1)" { gh run watch $id1 --exit-status }
 Step "04_run1_log" "Log de la ejecucion 1 (push)" { gh run view $id1 --log }
 

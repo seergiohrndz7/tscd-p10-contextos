@@ -4,7 +4,8 @@
     if (-not (Test-Path .git)) { git init -b main }
     git add -A
     git commit -m "P10: workflow de contextos de GitHub Actions"
-    gh repo create $Repo --public --source=. --remote=origin
+    gh repo view $Repo *> $null
+    if ($LASTEXITCODE -ne 0) { gh repo create $Repo --public --source=. --remote=origin } else { "El repositorio ya existe: se reutiliza" }
     gh variable set PRACTICE_LABEL --body "P10-TSCD"
     "secreto-ficticio-p10" | gh secret set DEMO_SECRET
     gh variable list
@@ -15,4 +16,3 @@ github.com
   - Git operations protocol: https
   - Token: gho_************************************
   - Token scopes: 'gist', 'read:org', 'repo', 'workflow'
-Initialized empty Git repository in C:/Users/Samsung/Desktop/UNI/Curso-2026-2027/Primer-Cuatri/TSCD/Practicas/P10/tscd-p10-contextos/.git/

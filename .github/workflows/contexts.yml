@@ -188,7 +188,7 @@ jobs:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           # El mensaje de commit lo controla quien hace el push: se lee desde
-          # una variable de entorno y nunca con ${{ }} dentro del script.
+          # una variable de entorno y nunca interpolado directamente en el script.
           echo "Mensaje de commit (dato no confiable): $COMMIT_MSG"
 
       - name: "R3c. Demostracion con un secreto FICTICIO: el enmascarado no es una defensa"
