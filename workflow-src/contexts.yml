@@ -1,0 +1,216 @@
+name: P10 - Contextos de GitHub Actions
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Entorno objetivo
+        type: choice
+        options: [dev, staging, prod]
+        default: dev
+        required: true
+      verbose:
+        description: Mostrar diagnostico ampliado
+        type: boolean
+        default: false
+      message:
+        description: Mensaje libre (se trata como dato no confiable)
+        type: string
+        default: hola desde workflow_dispatch
+
+permissions:
+  contents: read
+
+env:
+  APP_NAME: p10-contextos
+  LOG_LEVEL: info
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # prepare: decide el modo segun el evento y las entradas (R1, R2) y lo
+  # publica como salida del job para que lo consuman los demas (needs).
+  # ---------------------------------------------------------------------------
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      target: ${{ steps.decide.outputs.target }}
+      mode: ${{ steps.decide.outputs.mode }}
+    steps:
+      - name: Decidir modo segun evento y entradas
+        id: decide
+        env:
+          # Los valores no confiables (entradas, mensajes de commit) se pasan
+          # siempre por variables de entorno, nunca interpolados dentro de run:
+          EVENT: ${{ github.event_name }}
+          ENVIRONMENT: ${{ inputs.environment || 'dev' }}
+          MESSAGE: ${{ inputs.message }}
+        run: |
+          echo "target=$ENVIRONMENT" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$ENVIRONMENT" = "prod" ]; then
+            echo "mode=dry-run" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+          fi
+          echo "evento  : $EVENT"
+          echo "entorno : $ENVIRONMENT"
+          echo "mensaje : ${MESSAGE:-(sin mensaje)}"
+
+  # ---------------------------------------------------------------------------
+  # inspect: inspecciona los contextos en una matriz de sistemas operativos.
+  # ---------------------------------------------------------------------------
+  inspect:
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      MODE: ${{ needs.prepare.outputs.mode }}
+      # 'secrets' no se puede usar en un 'if:' de paso; se convierte aqui en un
+      # booleano no sensible que si se puede consultar.
+      HAS_DEMO_SECRET: ${{ secrets.DEMO_SECRET != '' }}
+    steps:
+      - name: "1. github: campos no sensibles"
+        run: |
+          echo "github.repository : ${{ github.repository }}"
+          echo "github.event_name : ${{ github.event_name }}"
+          echo "github.actor      : ${{ github.actor }}"
+          echo "github.ref        : ${{ github.ref }}"
+          echo "github.sha        : ${{ github.sha }}"
+          echo "github.workflow   : ${{ github.workflow }}"
+          echo "github.run_id     : ${{ github.run_id }}"
+          echo "github.run_number : ${{ github.run_number }}"
+
+      - name: "2. env y vars"
+        run: |
+          echo "env.APP_NAME        : ${{ env.APP_NAME }}"
+          echo "env.MODE            : ${{ env.MODE }}"
+          echo "vars.PRACTICE_LABEL : ${{ vars.PRACTICE_LABEL || '(no definida)' }}"
+
+      - name: "3. steps: generar una salida"
+        id: gen
+        run: echo "valor=generado-en-$RUNNER_OS" >> "$GITHUB_OUTPUT"
+
+      - name: "4. steps y job"
+        run: |
+          echo "steps.gen.outputs.valor : ${{ steps.gen.outputs.valor }}"
+          echo "steps.gen.conclusion    : ${{ steps.gen.conclusion }}"
+          echo "job.status              : ${{ job.status }}"
+          echo "github.job              : ${{ github.job }}"
+          echo "job.name (enunciado)    : '${{ job.name }}'"
+
+      - name: "5. runner"
+        run: |
+          echo "runner.os   : ${{ runner.os }}"
+          echo "runner.arch : ${{ runner.arch }}"
+          echo "runner.temp : ${{ runner.temp }}"
+
+      - name: "6. strategy y matrix"
+        run: |
+          echo "strategy.job-index : ${{ strategy.job-index }}"
+          echo "strategy.job-total : ${{ strategy.job-total }}"
+          echo "strategy.fail-fast : ${{ strategy.fail-fast }}"
+          echo "matrix.os          : ${{ matrix.os }}"
+
+      - name: "7. needs: salida del job prepare"
+        run: |
+          echo "needs.prepare.result         : ${{ needs.prepare.result }}"
+          echo "needs.prepare.outputs.target : ${{ needs.prepare.outputs.target }}"
+          echo "needs.prepare.outputs.mode   : ${{ needs.prepare.outputs.mode }}"
+
+      - name: "8. inputs"
+        run: |
+          echo "inputs.environment : '${{ inputs.environment }}'"
+          echo "inputs.verbose     : '${{ inputs.verbose }}'"
+
+      # --- R2: condiciones basadas en github.event_name, runner.os y matrix ---
+      - name: "R2a. Solo en push (github.event_name)"
+        if: ${{ github.event_name == 'push' }}
+        run: echo "Este paso solo se ejecuta cuando el evento es push"
+
+      - name: "R2b. Solo en ejecucion manual (github.event_name)"
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: echo "Este paso solo se ejecuta en workflow_dispatch"
+
+      - name: "R2c. Solo en Linux (runner.os)"
+        if: ${{ runner.os == 'Linux' }}
+        run: 'echo "Linux: $(uname -sm)"'
+
+      - name: "R2d. Solo en Windows (runner.os)"
+        if: ${{ runner.os == 'Windows' }}
+        run: 'echo "Windows: $OSTYPE"'
+
+      - name: "R2e. Solo en la combinacion ubuntu (matrix.os)"
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        run: echo "Combinacion de matriz ubuntu-latest"
+
+      # --- R1: las entradas cambian el comportamiento del job ---
+      - name: "R1a. Modo dry-run (entorno prod manual)"
+        if: ${{ env.MODE == 'dry-run' }}
+        run: echo "MODO DRY-RUN - no se ejecutaria ningun cambio real"
+
+      - name: "R1b. Modo completo"
+        if: ${{ env.MODE == 'full' }}
+        run: echo "MODO COMPLETO - se ejecutaria el despliegue en ${{ needs.prepare.outputs.target }}"
+
+      - name: "R1c. Diagnostico ampliado (inputs.verbose)"
+        if: ${{ inputs.verbose == true }}
+        run: |
+          echo "Contexto runner completo (no contiene secretos):"
+          echo '${{ toJSON(runner) }}'
+
+      # --- R3: diagnostico seguro (lista blanca) y por que no imprimir secretos ---
+      - name: "R3a. Diagnostico seguro (lista blanca) en el resumen del job"
+        run: |
+          {
+            echo "### Diagnostico seguro - ${{ matrix.os }}"
+            echo "| Campo | Valor |"
+            echo "|---|---|"
+            echo "| github.event_name | ${{ github.event_name }} |"
+            echo "| github.ref | ${{ github.ref }} |"
+            echo "| github.sha | ${{ github.sha }} |"
+            echo "| github.run_number | ${{ github.run_number }} |"
+            echo "| runner.os / runner.arch | ${{ runner.os }} / ${{ runner.arch }} |"
+            echo "| secreto DEMO_SECRET definido | $HAS_DEMO_SECRET |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Resumen escrito. Solo se ha comprobado SI el secreto existe, nunca su valor."
+
+      - name: "R3b. Patron seguro con datos no confiables del evento"
+        if: ${{ github.event_name == 'push' }}
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          # El mensaje de commit lo controla quien hace el push: se lee desde
+          # una variable de entorno y nunca con ${{ }} dentro del script.
+          echo "Mensaje de commit (dato no confiable): $COMMIT_MSG"
+
+      - name: "R3c. Demostracion con un secreto FICTICIO: el enmascarado no es una defensa"
+        if: ${{ runner.os == 'Linux' && env.HAS_DEMO_SECRET == 'true' }}
+        env:
+          DEMO: ${{ secrets.DEMO_SECRET }}
+        run: |
+          echo "Impresion directa     : $DEMO"
+          echo "Valor transformado    : $(echo "$DEMO" | sed 's/./&-/g')"
+
+  # ---------------------------------------------------------------------------
+  # report: consolida los resultados con needs y se ejecuta siempre.
+  # ---------------------------------------------------------------------------
+  report:
+    needs: [prepare, inspect]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consolidar resultados (needs)
+        run: |
+          echo "needs.prepare.result : ${{ needs.prepare.result }}"
+          echo "needs.inspect.result : ${{ needs.inspect.result }}"
+          echo "modo decidido        : ${{ needs.prepare.outputs.mode }}"
+          echo "entorno objetivo     : ${{ needs.prepare.outputs.target }}"
+          echo "job.status (report)  : ${{ job.status }}"
